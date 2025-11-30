@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Capture Automatique</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            max-width: 800px;
+            width: 90%;
+        }
+        
+        #cameraView {
+            width: 100%;
+            max-width: 640px;
+            height: 480px;
+            border: 3px solid white;
+            border-radius: 10px;
+            margin: 20px auto;
+            background: black;
+        }
+        
+        .countdown {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 20px 0;
+        }
+        
+        .capture-info {
+            font-size: 18px;
+            margin: 15px 0;
+        }
+        
+        .gallery {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .captured-image {
+            width: 150px;
+            height: 150px;
+            object-fit: cover;
+            border: 2px solid white;
+            border-radius: 8px;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 10px;
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 5px;
+            margin: 20px 0;
+            overflow: hidden;
+        }
+        
+        .progress {
+            height: 100%;
+            background: #4CAF50;
+            width: 0%;
+            transition: width 0.5s ease;
+        }
+        
+        .completion-message {
+            font-size: 20px;
+            font-weight: bold;
+            margin: 20px 0;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📸 Capture Automatique</h1>
+        <div class="countdown" id="countdown"></div>
+        <div class="capture-info" id="captureInfo"></div>
+        
+        <div class="progress-bar">
+            <div class="progress" id="progress"></div>
+        </div>
+        
+        <video id="cameraView" autoplay playsinline></video>
+        
+        <div class="gallery" id="gallery"></div>
+        
+        <div class="completion-message" id="completionMessage">
+            ✅ Capture terminée ! Fermeture automatique...
+        </div>
+    </div>
+
+    <script>
+        let stream = null;
+        let captureCount = 0;
+        const totalCaptures = 3;
+        const captureInterval = 2000; // 2 secondes entre chaque capture
+        let countdownTimer = null;
+
+        // Démarrer automatiquement quand la page charge
+        window.addEventListener('load', async () => {
+            await startCamera();
+            startCaptureProcess();
+        });
+
+        async function startCamera() {
+            try {
+                // Demander l'accès à la caméra
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        facingMode: 'user',
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    } 
+                });
+                
+                // Afficher le flux vidéo
+                const video = document.getElementById('cameraView');
+                video.srcObject = stream;
+                
+            } catch (error) {
+                console.error('Erreur d\'accès à la caméra:', error);
+                document.getElementById('countdown').textContent = 
+                    '❌ Impossible d\'accéder à la caméra. Vérifiez les permissions.';
+            }
+        }
+
+        function startCaptureProcess() {
+            document.getElementById('captureInfo').textContent = 
+                `Préparation de la capture... (${totalCaptures} photos seront prises)`;
+            
+            // Commencer le compte à rebours avant la première capture
+            startCountdown(3);
+        }
+
+        function startCountdown(seconds) {
+            let countdown = seconds;
+            const countdownElement = document.getElementById('countdown');
+            
+            countdownTimer = setInterval(() => {
+                countdownElement.textContent = `📸 Première capture dans : ${countdown}`;
+                countdown--;
+                
+                if (countdown < 0) {
+                    clearInterval(countdownTimer);
+                    startCapturing();
+                }
+            }, 1000);
+        }
+
+        function startCapturing() {
+            document.getElementById('captureInfo').textContent = 
+                `Capture en cours... (${totalCaptures} photos)`;
+            
+            // Prendre la première capture immédiatement
+            takeCapture();
+            
+            // Puis prendre les autres à intervalle régulier
+            const captureTimer = setInterval(() => {
+                takeCapture();
+                
+                if (captureCount >= totalCaptures) {
+                    clearInterval(captureTimer);
+                    finishCaptureProcess();
+                }
+            }, captureInterval);
+        }
+
+        function takeCapture() {
+            if (captureCount >= totalCaptures) return;
+            
+            captureCount++;
+            
+            // Mettre à jour le compteur
+            document.getElementById('captureInfo').textContent = 
+                `Capture ${captureCount}/${totalCaptures}`;
+            
+            // Mettre à jour la barre de progression
+            const progress = (captureCount / totalCaptures) * 100;
+            document.getElementById('progress').style.width = `${progress}%`;
+            
+            // Prendre la photo
+            const video = document.getElementById('cameraView');
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            // Créer et afficher l'image capturée
+            const imageDataURL = canvas.toDataURL('image/jpeg');
+            displayCapturedImage(imageDataURL);
+            
+            // Télécharger automatiquement
+            downloadImage(imageDataURL, captureCount);
+        }
+
+        function displayCapturedImage(dataURL) {
+            const gallery = document.getElementById('gallery');
+            const img = document.createElement('img');
+            img.src = dataURL;
+            img.className = 'captured-image';
+            img.alt = `Capture ${captureCount}`;
+            gallery.appendChild(img);
+        }
+
+        function downloadImage(dataURL, number) {
+            const link = document.createElement('a');
+            link.download = `capture-${number}-${new Date().getTime()}.jpg`;
+            link.href = dataURL;
+            link.style.display = 'none';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function finishCaptureProcess() {
+            // Afficher le message de completion
+            document.getElementById('completionMessage').style.display = 'block';
+            document.getElementById('captureInfo').textContent = 
+                '✅ Toutes les captures sont terminées !';
+            document.getElementById('countdown').textContent = '';
+            
+            // Arrêter la caméra
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            
+            // Fermer la page après 3 secondes
+            setTimeout(() => {
+                window.close();
+                
+                // Si window.close() ne fonctionne pas (dépend des navigateurs)
+                document.body.innerHTML = '<div class="container"><h1>✅ Capture terminée !</h1><p>Vous pouvez fermer cette fenêtre.</p></div>';
+            }, 3000);
+        }
+
+        // Nettoyer si l'utilisateur quitte la page
+        window.addEventListener('beforeunload', () => {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            if (countdownTimer) {
+                clearInterval(countdownTimer);
+            }
+        });
+    </script>
+</body>
+</html>
